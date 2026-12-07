@@ -1,10 +1,12 @@
 # Annuitätenrechner
 
+Aktuelle Version: 1.0.1 (wird in der Oberfläche angezeigt und bei jeder Änderung erhöht, Konstante `VERSION` in `index.html`).
+
 Rein clientseitiger Rechner für Annuitätendarlehen (HTML, CSS, JavaScript, kein Backend, keine Abhängigkeiten).
 Einfach `index.html` im Browser öffnen.
 
 ## Eingaben
-- Darlehenssumme, Sollzins p.a., Zinsmethode (30/360, act/360, act/365)
+- Darlehenssumme, Sollzins p.a., Zinsmethode (30/360 oder act/act je Monat; ein voller Monat zählt immer als 1/12 Jahr)
 - Startdatum (Auszahlung) als exaktes Datum
 - Ende als exaktes Datum oder als Dauer (Jahre/Monate)
 - Monatliche Rate, eingezogen am Monatsultimo (optional aus Anfangstilgung berechnet)
