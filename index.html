@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Annuitätenrechner</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: sachlich wie ein Prüfbericht, Zahlen zuerst
+   IDEA: ein Tilgungsplan, wie ihn die Bank ausdruckt, aber lebendig
+   PICTURE: großes Restschuld-Diagramm direkt neben den Eingaben, Kennzahl auf gelbem Feld
+   COLOUR and TYPE: Weiß, Tinte #101418, Gelb #ffd84a nur hinter der Kennzahl, Schiefer; Manrope
+   LAYOUT: Eingaben links, Ergebnis rechts; darunter Zinslast und Tabelle; unter 860px gestapelt */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#101418);--ink:light-dark(#101418,#e9ecef);--mut:light-dark(#5b6672,#9aa5b1);--line:light-dark(#e3e6ea,#2a313a);--field:light-dark(#f5f6f8,#181e25);--bal:light-dark(#2f4a63,#8fb3d4);--int:light-dark(#c4502b,#f08a64);--y:#ffd84a;--warn:light-dark(#fff4d1,#3a3016)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Manrope,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px);max-width:1320px;margin:0 auto}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.05;margin:0 0 6px;text-wrap:balance}
+h2{font-size:22px;line-height:1.2;margin:0}
+.sub{color:var(--mut);margin:0 0 20px;max-width:70ch}
+.grid{display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:clamp(20px,3vw,40px);align-items:start}
+@media(max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}}
+form{display:grid;gap:14px}
+fieldset{border:0;padding:0;margin:0;display:grid;gap:10px}
+legend{font-weight:700;margin-bottom:6px}
+label{display:grid;gap:4px;font-size:14px;color:var(--mut)}
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+input,select,button{font:inherit;font-size:16px;color:var(--ink)}
+input,select{height:44px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--field);width:100%}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+button{height:44px;padding:0 14px;border:1px solid var(--ink);border-radius:6px;background:transparent;cursor:pointer;font-weight:600}
+button.pri{background:var(--ink);color:var(--bg)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;padding:3px;gap:3px}
+.seg button{border:0;height:36px}.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.hint{font-size:13px;color:var(--mut)}
+.sp{display:grid;gap:8px;padding:10px;border:1px solid var(--line);border-radius:8px}
+.sp .x{height:36px;padding:0 10px;border-color:var(--line);font-weight:400}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px 24px;margin-bottom:18px}
+.kpi b{display:block;font-size:24px;line-height:1.2;white-space:nowrap}
+.kpi span{font-size:13px;color:var(--mut)}
+.kpi.main{background:var(--y);color:#101418;padding:12px 14px;border-radius:4px;grid-column:span 2}
+.kpi.main b{font-size:clamp(30px,4.5vw,44px)}.kpi.main span{color:#3b3a30}
+.warn{background:var(--warn);border-left:4px solid var(--int);padding:10px 14px;margin:0 0 16px;border-radius:4px}
+.warn:empty{display:none}
+.head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin:8px 0 10px}
+.fig{position:relative;min-height:320px}#c1{min-height:440px}@media(max-width:600px){#c1{min-height:320px}}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--bg);font-size:13px;padding:6px 9px;border-radius:4px;white-space:nowrap;display:none;z-index:2}
+.cols{display:grid;grid-template-columns:minmax(0,1fr);gap:28px}
+.scroll{overflow-x:auto;max-height:560px;overflow-y:auto;border-top:1px solid var(--line)}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{position:sticky;top:0;background:var(--bg);font-weight:600;color:var(--mut)}
+th:first-child,td:first-child{text-align:left}
+tr.y td{font-weight:700}
+@media(max-width:600px){table{font-size:13px}.kpi.main{grid-column:auto}}
+@media(prefers-reduced-motion:no-preference){.fig path.a{transition:opacity .3s}}
+</style>
+</head>
+<body>
+<main class="band">
+<h1>Annuitätenrechner</h1>
+<p class="sub">Tilgungsplan mit Rate am Monatsultimo, taggenauer Zinsberechnung und Sondertilgungen. Alles wird nur in Ihrem Browser berechnet.</p>
+<div class="grid">
+<form id="f" autocomplete="off">
+  <fieldset><legend>Darlehen</legend>
+    <label>Darlehenssumme (€)<input id="amount" type="number" min="0" step="100" value="300000"></label>
+    <div class="row">
+      <label>Sollzins p.a. (%)<input id="rate" type="number" min="0" step="0.01" value="3.6"></label>
+      <label>Zinsmethode<select id="conv"><option value="30">30/360</option><option value="a360">act/360</option><option value="a365">act/365</option></select></label>
+    </div>
+    <label>Auszahlung / Startdatum<input id="start" type="date" value="2027-01-15"></label>
+  </fieldset>
+  <fieldset><legend>Laufzeit</legend>
+    <div class="seg" role="group" aria-label="Enddatum angeben als"><button type="button" id="mDate" aria-pressed="false">Enddatum</button><button type="button" id="mDur" aria-pressed="true">Dauer</button></div>
+    <label id="wEnd" hidden>Enddatum<input id="end" type="date" value="2037-01-15"></label>
+    <div class="row" id="wDur"><label>Jahre<input id="yrs" type="number" min="0" max="60" step="1" value="10"></label><label>Monate<input id="mos" type="number" min="0" max="11" step="1" value="0"></label></div>
+  </fieldset>
+  <fieldset><legend>Monatliche Rate</legend>
+    <label>Rate am Monatsultimo (€)<input id="pay" type="number" min="0" step="10" value="1400"></label>
+    <div class="row" style="align-items:end"><label>aus Anfangstilgung (%)<input id="tilgPct" type="number" min="0" step="0.1" value="2"></label><button type="button" id="calcPay">Rate setzen</button></div>
+  </fieldset>
+  <fieldset><legend>Sondertilgungen</legend>
+    <div id="spList" style="display:grid;gap:8px"></div>
+    <div class="row"><button type="button" id="addOnce">+ Einmalig</button><button type="button" id="addRec">+ Regelmäßig</button></div>
+  </fieldset>
+</form>
+
+<section aria-live="polite">
+  <div id="warn" class="warn"></div>
+  <div class="kpis" id="kpis"></div>
+  <div class="head"><h2 id="t1">Restschuld</h2>
+    <div class="seg" role="group" aria-label="Auflösung"><button type="button" data-g="m" aria-pressed="false">Monatlich</button><button type="button" data-g="y" aria-pressed="true">Jährlich</button></div></div>
+  <div class="fig" id="c1"><svg></svg><div class="tip"></div></div>
+</section>
+</div>
+</main>
+
+<section class="band cols">
+  <div><div class="head"><h2 id="t2">Zinslast</h2><span class="hint" id="h2"></span></div>
+  <div class="fig" id="c2"><svg></svg><div class="tip"></div></div></div>
+  <div><div class="head"><h2>Tilgungsplan</h2><button type="button" id="copy">Als CSV kopieren</button></div>
+  <div class="scroll"><table id="tbl"></table></div>
+  <p class="hint">Annahmen: Zinsen laufen taggenau nach der gewählten Methode und werden mit jeder Rate am Monatsende fällig. Ist die Rate kleiner als die Zinsen, werden die offenen Zinsen der Restschuld zugeschlagen. Sondertilgungen mindern die Restschuld ab ihrem Datum. Die letzte Rate ist bei vollständiger Tilgung entsprechend kleiner.</p></div>
+</section>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const eur=new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR'});
+const eur0=new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR',maximumFractionDigits:0});
+const num=new Intl.NumberFormat('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2});
+const MON=['Jan','Feb','Mär','Apr','Mai','Jun','Jul','Aug','Sep','Okt','Nov','Dez'];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+
+/* ---------- Datum (UTC, nur Tage) ---------- */
+const pd=s=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(s||'');return m?Date.UTC(+m[1],m[2]-1,+m[3]):NaN};
+const parts=t=>{const d=new Date(t);return [d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate()]};
+const eom=(y,m)=>Date.UTC(y,m+1,0);
+const isEom=t=>{const [y,m,d]=parts(t);return d===new Date(eom(y,m)).getUTCDate()};
+const addM=(t,n,day)=>{const [y,m,d]=parts(t);const last=new Date(eom(y,m+n)).getUTCDate();return Date.UTC(y,m+n,Math.min(day||d,last))};
+const fd=t=>{const [y,m,d]=parts(t);return String(d).padStart(2,'0')+'.'+String(m+1).padStart(2,'0')+'.'+y};
+const d30=t=>{const [y,m,d]=parts(t);return (isEom(t)&&(m===1||d>30))?30:Math.min(d,30)};
+function yf(a,b,conv){
+  if(b<=a)return 0;
+  if(conv==='30'){const [y1,m1]=parts(a),[y2,m2]=parts(b);return (360*(y2-y1)+30*(m2-m1)+d30(b)-d30(a))/360}
+  return (b-a)/864e5/(conv==='a365'?365:360);
+}
+
+/* ---------- Berechnung ---------- */
+function compute(o){
+  const r=o.rate/100,rows=[];let B=o.amount,t=o.start,totI=0,totP=0,totS=0,neg=false,paidOff=null;
+  const sp=o.specials.filter(s=>s.date>o.start&&s.date<=o.end&&s.amt>0).sort((a,b)=>a.date-b.date);
+  let k=0;
+  const [y0,m0]=parts(o.start);
+  let me=eom(y0,m0);if(me<=o.start)me=eom(y0,m0+1);
+  while(me<=o.end&&B>0.005&&rows.length<1200){
+    const b0=B;let I=0,cur=t,S=0;
+    while(k<sp.length&&sp[k].date<=me){const s=sp[k++];if(B<=0)continue;I+=B*r*yf(cur,s.date,o.conv);cur=s.date;const a=Math.min(s.amt,B);B-=a;S+=a}
+    I+=B*r*yf(cur,me,o.conv);I=Math.round(I*100)/100;
+    const due=B+I,P=Math.min(o.pay,due);B=Math.round((due-P)*100)/100;
+    if(P<I)neg=true;
+    rows.push({date:me,b0,I,P,T:P-I,S,B});totI+=I;totP+=P;totS+=S;
+    if(B<=0.005){B=0;paidOff=me}
+    t=me;const [y,m]=parts(me);me=eom(y,m+1);
+  }
+  let acc=0;
+  if(B>0&&t<o.end){let cur=t;while(k<sp.length&&sp[k].date<=o.end){const s=sp[k++];acc+=B*r*yf(cur,s.date,o.conv);cur=s.date;const a=Math.min(s.amt,B);B-=a;totS+=a}acc+=B*r*yf(cur,o.end,o.conv)}
+  return {rows,rest:B,acc:Math.round(acc*100)/100,totI,totP,totS,neg,paidOff,firstI:o.amount*r/12};
+}
+function expand(list,end){
+  const out=[];
+  for(const s of list){
+    const d=pd(s.date),a=+s.amt;if(!(a>0)||isNaN(d))continue;
+    if(s.type==='once'){out.push({date:d,amt:a});continue}
+    const until=Math.min(isNaN(pd(s.until))?end:pd(s.until),end),step=+s.every||12,day=parts(d)[2];
+    for(let i=0,x=d;x<=until&&i<1200;i++,x=addM(d,i*step,day))out.push({date:x,amt:a});
+  }
+  return out;
+}
+function yearly(rows){
+  const m=new Map();
+  for(const r of rows){const y=parts(r.date)[0];const g=m.get(y)||{date:r.date,y,b0:r.b0,I:0,P:0,T:0,S:0,B:0,n:0};g.I+=r.I;g.P+=r.P;g.T+=r.T;g.S+=r.S;g.B=r.B;g.date=r.date;g.n++;m.set(y,g)}
+  return [...m.values()];
+}
+
+/* ---------- Zustand ---------- */
+let mode='dur',gran='y',specials=[],last=null;
+try{const s=JSON.parse(localStorage.getItem('annuitaet')||'null');if(s){for(const k of ['amount','rate','conv','start','end','yrs','mos','pay','tilgPct'])if(s[k]!=null)$(k).value=s[k];mode=s.mode||mode;gran=s.gran||gran;specials=s.specials||[]}}catch(e){}
+if(!specials.length)specials=[{type:'rec',amt:5000,date:'2027-12-30',every:12,until:''}];
+
+function renderSp(){
+  $('spList').innerHTML=specials.map((s,i)=>`<div class="sp" data-i="${i}">
+   <div class="row"><label>${s.type==='once'?'Einmalig':'Regelmäßig'} – Betrag (€)<input data-k="amt" type="number" min="0" step="100" value="${esc(s.amt)}"></label>
+   <label>${s.type==='once'?'Datum':'Erstes Datum'}<input data-k="date" type="date" value="${esc(s.date)}"></label></div>
+   ${s.type==='rec'?`<div class="row"><label>Intervall<select data-k="every">${[[1,'monatlich'],[3,'vierteljährlich'],[6,'halbjährlich'],[12,'jährlich']].map(([v,l])=>`<option value="${v}"${+s.every===v?' selected':''}>${l}</option>`).join('')}</select></label>
+   <label>bis (optional)<input data-k="until" type="date" value="${esc(s.until||'')}"></label></div>`:''}
+   <button type="button" class="x" data-del="${i}">Entfernen</button></div>`).join('')||'<p class="hint" style="margin:0">Keine Sondertilgungen.</p>';
+}
+$('spList').addEventListener('input',e=>{const box=e.target.closest('.sp');if(!box||!e.target.dataset.k)return;specials[+box.dataset.i][e.target.dataset.k]=e.target.value;run()});
+$('spList').addEventListener('click',e=>{const i=e.target.dataset.del;if(i==null)return;specials.splice(+i,1);renderSp();run()});
+const defDate=()=>{const s=pd($('start').value);return isNaN(s)?'':new Date(addM(s,12)).toISOString().slice(0,10)};
+$('addOnce').onclick=()=>{specials.push({type:'once',amt:10000,date:defDate()});renderSp();run()};
+$('addRec').onclick=()=>{specials.push({type:'rec',amt:2000,date:defDate(),every:12,until:''});renderSp();run()};
+$('calcPay').onclick=()=>{const a=+$('amount').value,r=+$('rate').value,t=+$('tilgPct').value;$('pay').value=Math.round(a*(r+t)/100/12*100)/100;run()};
+function setMode(m){mode=m;$('mDate').setAttribute('aria-pressed',m==='date');$('mDur').setAttribute('aria-pressed',m==='dur');$('wEnd').hidden=m!=='date';$('wDur').hidden=m==='date'}
+$('mDate').onclick=()=>{setMode('date');run()};$('mDur').onclick=()=>{setMode('dur');run()};
+document.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>{gran=b.dataset.g;draw();save()});
+$('f').addEventListener('input',e=>{if(!e.target.closest('#spList'))run()});
+$('f').addEventListener('submit',e=>e.preventDefault());
+
+function save(){try{const s={mode,gran,specials};for(const k of ['amount','rate','conv','start','end','yrs','mos','pay','tilgPct'])s[k]=$(k).value;localStorage.setItem('annuitaet',JSON.stringify(s))}catch(e){}}
+
+function run(){
+  const start=pd($('start').value);
+  const end=mode==='date'?pd($('end').value):(isNaN(start)?NaN:addM(start,(+$('yrs').value||0)*12+(+$('mos').value||0)));
+  const o={amount:+$('amount').value,rate:+$('rate').value,pay:+$('pay').value,conv:$('conv').value,start,end};
+  const w=[];
+  if(isNaN(start))w.push('Bitte ein gültiges Startdatum eingeben.');
+  else if(isNaN(end)||end<=start)w.push('Das Enddatum muss nach dem Startdatum liegen.');
+  if(!(o.amount>0))w.push('Bitte eine Darlehenssumme größer 0 eingeben.');
+  if(o.rate<0||isNaN(o.rate))w.push('Der Zinssatz darf nicht negativ sein.');
+  if(w.length){$('warn').innerHTML=w.map(esc).join('<br>');last=null;draw();save();return}
+  o.specials=expand(specials,end);
+  last=compute(o);last.o=o;
+  if(last.neg)w.push(`Die Rate von ${eur.format(o.pay)} deckt die Zinsen nicht (rund ${eur.format(last.firstI)} im ersten vollen Monat). Die Restschuld wächst, offene Zinsen werden zugeschlagen.`);
+  else if(!last.paidOff&&last.rows.length&&last.rest>0&&last.rest>=o.amount*0.999)w.push('Die Rate tilgt praktisch nichts – die Restschuld sinkt kaum.');
+  if(!last.rows.length)w.push('Im gewählten Zeitraum fällt kein Monatsultimo – es gibt noch keine Rate.');
+  $('warn').innerHTML=w.map(esc).join('<br>');
+  draw();save();
+}
+
+/* ---------- Ausgabe ---------- */
+function draw(){
+  document.querySelectorAll('[data-g]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.g===gran));
+  if(!last){$('kpis').innerHTML='';$('tbl').innerHTML='';chart('c1',[],'bal');chart('c2',[],'int');return}
+  const L=last,o=L.o;
+  const restLabel=L.paidOff?`Getilgt am ${fd(L.paidOff)}`:`Restschuld am ${fd(o.end)}`;
+  const kp=[
+    ['main',L.paidOff?eur0.format(0):eur.format(L.rest),restLabel],
+    ['',eur.format(L.totI),'Zinsen gesamt'],
+    ['',eur.format(L.totP),'Raten gesamt ('+L.rows.length+')'],
+    ['',eur.format(L.totS),'Sondertilgungen'],
+    ['',eur.format(o.amount-L.rest),'Getilgt insgesamt'],
+  ];
+  if(L.paidOff){const mo=L.rows.length;kp.push(['',Math.floor(mo/12)+' J. '+(mo%12)+' M.','Laufzeit bis zur Tilgung'])}
+  else if(L.acc>0)kp.push(['',eur.format(L.acc),'Aufgelaufene Zinsen seit letzter Rate']);
+  $('kpis').innerHTML=kp.map(([c,v,l])=>`<div class="kpi ${c}"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('');
+  const Y=gran==='y',data=Y?yearly(L.rows):L.rows;
+  const lab=r=>Y?String(r.y):MON[parts(r.date)[1]]+' '+parts(r.date)[0];
+  $('t1').textContent=Y?'Restschuld zum Jahresende':'Restschuld zum Monatsende';
+  $('t2').textContent=Y?'Zinslast pro Jahr':'Zinslast pro Monat';
+  $('h2').textContent='Summe '+eur0.format(L.totI);
+  chart('c1',data.map(r=>({l:lab(r),v:r.B,tip:`${lab(r)}: ${eur.format(r.B)}`})),'bal',Y?'bar':'area');
+  chart('c2',data.map(r=>({l:lab(r),v:r.I,tip:`${lab(r)}: Zinsen ${eur.format(r.I)}${r.S?' · Sondertilgung '+eur.format(r.S):''}`})),'int',Y&&data.length<=60||data.length<=72?'bar':'area');
+  const H=['Zeitraum','Anfangssaldo','Zinsen','Rate','Tilgung','Sondertilgung','Restschuld'];
+  $('tbl').innerHTML='<thead><tr>'+H.map(h=>`<th>${h}</th>`).join('')+'</tr></thead><tbody>'+data.map(r=>`<tr><td>${Y?r.y+' ('+r.n+' Raten)':fd(r.date)}</td><td>${num.format(r.b0)}</td><td>${num.format(r.I)}</td><td>${num.format(r.P)}</td><td>${num.format(r.T)}</td><td>${r.S?num.format(r.S):''}</td><td>${num.format(r.B)}</td></tr>`).join('')+
+   `</tbody><tfoot><tr class="y"><td>Summe</td><td></td><td>${num.format(L.totI)}</td><td>${num.format(L.totP)}</td><td>${num.format(L.totP-L.totI)}</td><td>${num.format(L.totS)}</td><td>${num.format(L.rest)}</td></tr></tfoot>`;
+}
+$('copy').onclick=async()=>{
+  if(!last)return;const Y=gran==='y',data=Y?yearly(last.rows):last.rows,f=v=>num.format(v).replace(/\./g,'');
+  const csv=['Zeitraum;Anfangssaldo;Zinsen;Rate;Tilgung;Sondertilgung;Restschuld',...data.map(r=>[Y?r.y:fd(r.date),f(r.b0),f(r.I),f(r.P),f(r.T),f(r.S),f(r.B)].join(';'))].join('\n');
+  try{await navigator.clipboard.writeText(csv);$('copy').textContent='Kopiert ✓'}catch(e){$('copy').textContent='Kopieren nicht möglich'}
+  setTimeout(()=>$('copy').textContent='Als CSV kopieren',1800);
+};
+
+const charts={};
+function chart(id,data,col,kind){charts[id]={data,col,kind};paint(id)}
+function nice(m){if(m<=0)return 1;const p=10**Math.floor(Math.log10(m)),f=m/p;return (f<=1?1:f<=2?2:f<=2.5?2.5:f<=5?5:10)*p}
+function paint(id){
+  const box=$(id),s=box.querySelector('svg'),tip=box.querySelector('.tip'),c=charts[id];if(!c)return;
+  const W=s.clientWidth,H=s.clientHeight,{data}=c;
+  if(!data.length||!W){s.innerHTML=`<text x="${W/2}" y="${H/2}" text-anchor="middle" fill="var(--mut)" font-size="14">Keine Daten</text>`;return}
+  const small=W<520,pl=small?44:64,pr=10,pt=10,pb=28,iw=W-pl-pr,ih=H-pt-pb;
+  const top=Math.max(...data.map(d=>d.v)),st=nice(top/4),mx=Math.max(st,Math.ceil(top*1.02/st)*st),nt=Math.round(mx/st),n=data.length,col=`var(--${c.col})`;
+  const yv=v=>pt+ih-(v/mx)*ih,bw=iw/n;
+  const kfmt=v=>v>=1e6?(v/1e6).toLocaleString('de-DE',{maximumFractionDigits:1})+' Mio':v>=1e3?(v/1e3).toLocaleString('de-DE',{maximumFractionDigits:1})+' T':v.toLocaleString('de-DE');
+  let g='';
+  for(let i=0;i<=nt;i++){const v=st*i,y=yv(v);g+=`<line x1="${pl}" x2="${W-pr}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${pl-8}" y="${y+4}" text-anchor="end" font-size="12" fill="var(--mut)">${kfmt(v)} €</text>`}
+  const every=Math.max(1,Math.ceil(n/(small?4:9)));
+  data.forEach((d,i)=>{if(i%every===0){const x=pl+bw*(i+.5);g+=`<text x="${x}" y="${H-8}" text-anchor="middle" font-size="12" fill="var(--mut)">${esc(small?d.l.replace(/^\D+ /,''):d.l)}</text>`}});
+  if(c.kind==='bar'){
+    const w=Math.max(1,bw-2);
+    data.forEach((d,i)=>{const x=pl+bw*i+1,y=yv(d.v),h=pt+ih-y;if(h>0){const rr=Math.min(4,w/2,h);g+=`<path d="M${x},${pt+ih}V${y+rr}q0,-${rr} ${rr},-${rr}H${x+w-rr}q${rr},0 ${rr},${rr}V${pt+ih}Z" fill="${col}"/>`}});
+  }else{
+    const pts=data.map((d,i)=>[pl+bw*(i+.5),yv(d.v)]);
+    const line=pts.map((p,i)=>(i?'L':'M')+p[0].toFixed(1)+','+p[1].toFixed(1)).join('');
+    g+=`<path class="a" d="${line}L${pts[n-1][0]},${pt+ih}L${pts[0][0]},${pt+ih}Z" fill="${col}" opacity=".18"/><path d="${line}" fill="none" stroke="${col}" stroke-width="2"/>`;
+  }
+  g+=`<line x1="${pl}" x2="${W-pr}" y1="${pt+ih}" y2="${pt+ih}" stroke="var(--mut)"/><g id="${id}h"></g><rect x="${pl}" y="${pt}" width="${iw}" height="${ih}" fill="transparent"/>`;
+  s.innerHTML=g;
+  const hl=s.querySelector('g:last-of-type'),hit=s.querySelector('rect:last-child');
+  const show=e=>{const r=s.getBoundingClientRect(),cx=(e.touches?e.touches[0].clientX:e.clientX)-r.left;const i=Math.max(0,Math.min(n-1,Math.floor((cx-pl)/bw))),d=data[i],x=pl+bw*(i+.5);
+    hl.innerHTML=c.kind==='bar'?`<rect x="${pl+bw*i}" y="${pt}" width="${bw}" height="${ih}" fill="var(--ink)" opacity=".06"/>`:`<line x1="${x}" x2="${x}" y1="${pt}" y2="${pt+ih}" stroke="var(--mut)" stroke-dasharray="3 3"/><circle cx="${x}" cy="${yv(d.v)}" r="5" fill="${col}" stroke="var(--bg)" stroke-width="2"/>`;
+    tip.textContent=d.tip;tip.style.display='block';const tw=tip.offsetWidth;tip.style.left=Math.max(0,Math.min(W-tw,x-tw/2))+'px';tip.style.top=Math.max(0,yv(d.v)-40)+'px'};
+  const hide=()=>{hl.innerHTML='';tip.style.display='none'};
+  hit.addEventListener('mousemove',show);hit.addEventListener('touchstart',show,{passive:true});hit.addEventListener('mouseleave',hide);
+}
+const ro=new ResizeObserver(()=>{paint('c1');paint('c2')});ro.observe($('c1'));ro.observe($('c2'));
+
+setMode(mode);renderSp();run();
+}
+</script>
+</body>
+</html>
