@@ -79,7 +79,8 @@ tr.y td{font-weight:700}
     <div class="row" id="wDur"><label>Jahre<input id="yrs" type="number" min="0" max="60" step="1" value="10"></label><label>Monate<input id="mos" type="number" min="0" max="11" step="1" value="0"></label></div>
   </fieldset>
   <fieldset><legend>Monatliche Rate</legend>
-    <label>Rate am Monatsultimo (€)<input id="pay" type="number" min="0" step="10" value="1400"></label>
+    <div class="row"><label>Rate am Monatsultimo (€)<input id="pay" type="number" min="0" step="10" value="1400"></label>
+    <label>Erste Rate<select id="first"><option value="next">Ende Folgemonat</option><option value="same">Ende Auszahlungsmonat</option></select></label></div>
     <div class="row" style="align-items:end"><label>aus Anfangstilgung (%)<input id="tilgPct" type="number" min="0" step="0.1" value="2"></label><button type="button" id="calcPay">Rate setzen</button></div>
   </fieldset>
   <fieldset><legend>Sondertilgungen</legend>
@@ -92,7 +93,7 @@ tr.y td{font-weight:700}
   <div id="warn" class="warn"></div>
   <div class="kpis" id="kpis"></div>
   <div class="head"><h2 id="t1">Restschuld</h2>
-    <div class="seg" role="group" aria-label="Auflösung"><button type="button" data-g="m" aria-pressed="false">Monatlich</button><button type="button" data-g="y" aria-pressed="true">Jährlich</button></div></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><select id="ym" aria-label="Jahresgruppierung" style="width:auto"><option value="loan">Darlehensjahre</option><option value="cal">Kalenderjahre</option></select><div class="seg" role="group" aria-label="Auflösung"><button type="button" data-g="m" aria-pressed="false">Monatlich</button><button type="button" data-g="y" aria-pressed="true">Jährlich</button></div></div></div>
   <div class="fig" id="c1"><svg></svg><div class="tip"></div></div>
 </section>
 </div>
@@ -103,7 +104,7 @@ tr.y td{font-weight:700}
   <div class="fig" id="c2"><svg></svg><div class="tip"></div></div></div>
   <div><div class="head"><h2>Tilgungsplan</h2><button type="button" id="copy">Als CSV kopieren</button></div>
   <div class="scroll"><table id="tbl"></table></div>
-  <p class="hint">Annahmen: Zinsen laufen taggenau nach der gewählten Methode und werden mit jeder Rate am Monatsende fällig. Ist die Rate kleiner als die Zinsen, werden die offenen Zinsen der Restschuld zugeschlagen. Sondertilgungen mindern die Restschuld ab ihrem Datum. Die letzte Rate ist bei vollständiger Tilgung entsprechend kleiner.</p></div>
+  <p class="hint">Annahmen: Zinsen laufen taggenau nach der gewählten Methode und werden mit jeder Rate am Monatsende fällig. Ist die Rate kleiner als die Zinsen, werden die offenen Zinsen der Restschuld zugeschlagen. Sondertilgungen mindern die Restschuld ab ihrem Datum. Die letzte Rate ist bei vollständiger Tilgung entsprechend kleiner. Darlehensjahre umfassen je 12 Raten ab der ersten Rate; angebrochene Kalenderjahre haben weniger Raten und daher weniger Zinsen. Bei act/360 und act/365 schwanken die Monatszinsen mit der Zahl der Tage im Monat (Februar ist günstiger).</p></div>
 </section>
 
 <script>
@@ -135,7 +136,7 @@ function compute(o){
   const sp=o.specials.filter(s=>s.date>o.start&&s.date<=o.end&&s.amt>0).sort((a,b)=>a.date-b.date);
   let k=0;
   const [y0,m0]=parts(o.start);
-  let me=eom(y0,m0);if(me<=o.start)me=eom(y0,m0+1);
+  let me=eom(y0,m0);if(me<=o.start||o.first==='next')me=eom(y0,m0+1);
   while(me<=o.end&&B>0.005&&rows.length<1200){
     const b0=B;let I=0,cur=t,S=0;
     while(k<sp.length&&sp[k].date<=me){const s=sp[k++];if(B<=0)continue;I+=B*r*yf(cur,s.date,o.conv);cur=s.date;const a=Math.min(s.amt,B);B-=a;S+=a}
@@ -160,15 +161,19 @@ function expand(list,end){
   }
   return out;
 }
-function yearly(rows){
+const mmY=t=>{const [y,m]=parts(t);return String(m+1).padStart(2,'0')+'/'+y};
+function yearly(rows,ym){
   const m=new Map();
-  for(const r of rows){const y=parts(r.date)[0];const g=m.get(y)||{date:r.date,y,b0:r.b0,I:0,P:0,T:0,S:0,B:0,n:0};g.I+=r.I;g.P+=r.P;g.T+=r.T;g.S+=r.S;g.B=r.B;g.date=r.date;g.n++;m.set(y,g)}
-  return [...m.values()];
+  rows.forEach((r,i)=>{const k=ym==='cal'?parts(r.date)[0]:Math.floor(i/12);const g=m.get(k)||{k,from:r.date,b0:r.b0,I:0,P:0,T:0,S:0,B:0,n:0};g.I+=r.I;g.P+=r.P;g.T+=r.T;g.S+=r.S;g.B=r.B;g.date=r.date;g.n++;m.set(k,g)});
+  return [...m.values()].map(g=>{const span=mmY(g.from)+'–'+mmY(g.date);
+    if(ym==='cal'){g.l=String(g.k);g.t=g.k+' ('+g.n+(g.n<12?' von 12':'')+' Raten)'}
+    else{g.l=(g.k+1)+'. J.';g.t=(g.k+1)+'. Jahr, '+span+' ('+g.n+' Raten)'}
+    return g});
 }
 
 /* ---------- Zustand ---------- */
 let mode='dur',gran='y',specials=[],last=null;
-try{const s=JSON.parse(localStorage.getItem('annuitaet')||'null');if(s){for(const k of ['amount','rate','conv','start','end','yrs','mos','pay','tilgPct'])if(s[k]!=null)$(k).value=s[k];mode=s.mode||mode;gran=s.gran||gran;specials=s.specials||[]}}catch(e){}
+try{const s=JSON.parse(localStorage.getItem('annuitaet')||'null');if(s){for(const k of ['amount','rate','conv','start','end','yrs','mos','pay','tilgPct','first','ym'])if(s[k]!=null)$(k).value=s[k];mode=s.mode||mode;gran=s.gran||gran;specials=s.specials||[]}}catch(e){}
 if(!specials.length)specials=[{type:'rec',amt:5000,date:'2027-12-30',every:12,until:''}];
 
 function renderSp(){
@@ -188,15 +193,16 @@ $('calcPay').onclick=()=>{const a=+$('amount').value,r=+$('rate').value,t=+$('ti
 function setMode(m){mode=m;$('mDate').setAttribute('aria-pressed',m==='date');$('mDur').setAttribute('aria-pressed',m==='dur');$('wEnd').hidden=m!=='date';$('wDur').hidden=m==='date'}
 $('mDate').onclick=()=>{setMode('date');run()};$('mDur').onclick=()=>{setMode('dur');run()};
 document.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>{gran=b.dataset.g;draw();save()});
+$('ym').onchange=()=>{draw();save()};
 $('f').addEventListener('input',e=>{if(!e.target.closest('#spList'))run()});
 $('f').addEventListener('submit',e=>e.preventDefault());
 
-function save(){try{const s={mode,gran,specials};for(const k of ['amount','rate','conv','start','end','yrs','mos','pay','tilgPct'])s[k]=$(k).value;localStorage.setItem('annuitaet',JSON.stringify(s))}catch(e){}}
+function save(){try{const s={mode,gran,specials};for(const k of ['amount','rate','conv','start','end','yrs','mos','pay','tilgPct','first','ym'])s[k]=$(k).value;localStorage.setItem('annuitaet',JSON.stringify(s))}catch(e){}}
 
 function run(){
   const start=pd($('start').value);
   const end=mode==='date'?pd($('end').value):(isNaN(start)?NaN:addM(start,(+$('yrs').value||0)*12+(+$('mos').value||0)));
-  const o={amount:+$('amount').value,rate:+$('rate').value,pay:+$('pay').value,conv:$('conv').value,start,end};
+  const o={amount:+$('amount').value,rate:+$('rate').value,pay:+$('pay').value,conv:$('conv').value,first:$('first').value,start,end};
   const w=[];
   if(isNaN(start))w.push('Bitte ein gültiges Startdatum eingeben.');
   else if(isNaN(end)||end<=start)w.push('Das Enddatum muss nach dem Startdatum liegen.');
@@ -214,7 +220,7 @@ function run(){
 
 /* ---------- Ausgabe ---------- */
 function draw(){
-  document.querySelectorAll('[data-g]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.g===gran));
+  document.querySelectorAll('[data-g]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.g===gran));$('ym').hidden=gran!=='y';const ym=$('ym').value;
   if(!last){$('kpis').innerHTML='';$('tbl').innerHTML='';chart('c1',[],'bal');chart('c2',[],'int');return}
   const L=last,o=L.o;
   const restLabel=L.paidOff?`Getilgt am ${fd(L.paidOff)}`:`Restschuld am ${fd(o.end)}`;
@@ -228,20 +234,21 @@ function draw(){
   if(L.paidOff){const mo=L.rows.length;kp.push(['',Math.floor(mo/12)+' J. '+(mo%12)+' M.','Laufzeit bis zur Tilgung'])}
   else if(L.acc>0)kp.push(['',eur.format(L.acc),'Aufgelaufene Zinsen seit letzter Rate']);
   $('kpis').innerHTML=kp.map(([c,v,l])=>`<div class="kpi ${c}"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('');
-  const Y=gran==='y',data=Y?yearly(L.rows):L.rows;
-  const lab=r=>Y?String(r.y):MON[parts(r.date)[1]]+' '+parts(r.date)[0];
-  $('t1').textContent=Y?'Restschuld zum Jahresende':'Restschuld zum Monatsende';
-  $('t2').textContent=Y?'Zinslast pro Jahr':'Zinslast pro Monat';
+  const Y=gran==='y',data=Y?yearly(L.rows,ym):L.rows;
+  const lab=r=>Y?r.l:MON[parts(r.date)[1]]+' '+parts(r.date)[0];
+  const tl=r=>Y?r.t:MON[parts(r.date)[1]]+' '+parts(r.date)[0];
+  $('t1').textContent=Y?(ym==='cal'?'Restschuld zum Jahresende':'Restschuld je Darlehensjahr'):'Restschuld zum Monatsende';
+  $('t2').textContent=Y?(ym==='cal'?'Zinslast pro Kalenderjahr':'Zinslast pro Darlehensjahr'):'Zinslast pro Monat';
   $('h2').textContent='Summe '+eur0.format(L.totI);
-  chart('c1',data.map(r=>({l:lab(r),v:r.B,tip:`${lab(r)}: ${eur.format(r.B)}`})),'bal',Y?'bar':'area');
-  chart('c2',data.map(r=>({l:lab(r),v:r.I,tip:`${lab(r)}: Zinsen ${eur.format(r.I)}${r.S?' · Sondertilgung '+eur.format(r.S):''}`})),'int',Y&&data.length<=60||data.length<=72?'bar':'area');
+  chart('c1',data.map(r=>({l:lab(r),v:r.B,tip:`${tl(r)}: ${eur.format(r.B)}`})),'bal',Y?'bar':'area');
+  chart('c2',data.map(r=>({l:lab(r),v:r.I,tip:`${tl(r)}: Zinsen ${eur.format(r.I)}${r.S?' · Sondertilgung '+eur.format(r.S):''}`})),'int',Y&&data.length<=60||data.length<=72?'bar':'area');
   const H=['Zeitraum','Anfangssaldo','Zinsen','Rate','Tilgung','Sondertilgung','Restschuld'];
-  $('tbl').innerHTML='<thead><tr>'+H.map(h=>`<th>${h}</th>`).join('')+'</tr></thead><tbody>'+data.map(r=>`<tr><td>${Y?r.y+' ('+r.n+' Raten)':fd(r.date)}</td><td>${num.format(r.b0)}</td><td>${num.format(r.I)}</td><td>${num.format(r.P)}</td><td>${num.format(r.T)}</td><td>${r.S?num.format(r.S):''}</td><td>${num.format(r.B)}</td></tr>`).join('')+
+  $('tbl').innerHTML='<thead><tr>'+H.map(h=>`<th>${h}</th>`).join('')+'</tr></thead><tbody>'+data.map(r=>`<tr><td>${esc(Y?r.t:fd(r.date))}</td><td>${num.format(r.b0)}</td><td>${num.format(r.I)}</td><td>${num.format(r.P)}</td><td>${num.format(r.T)}</td><td>${r.S?num.format(r.S):''}</td><td>${num.format(r.B)}</td></tr>`).join('')+
    `</tbody><tfoot><tr class="y"><td>Summe</td><td></td><td>${num.format(L.totI)}</td><td>${num.format(L.totP)}</td><td>${num.format(L.totP-L.totI)}</td><td>${num.format(L.totS)}</td><td>${num.format(L.rest)}</td></tr></tfoot>`;
 }
 $('copy').onclick=async()=>{
-  if(!last)return;const Y=gran==='y',data=Y?yearly(last.rows):last.rows,f=v=>num.format(v).replace(/\./g,'');
-  const csv=['Zeitraum;Anfangssaldo;Zinsen;Rate;Tilgung;Sondertilgung;Restschuld',...data.map(r=>[Y?r.y:fd(r.date),f(r.b0),f(r.I),f(r.P),f(r.T),f(r.S),f(r.B)].join(';'))].join('\n');
+  if(!last)return;const Y=gran==='y',data=Y?yearly(last.rows,$('ym').value):last.rows,f=v=>num.format(v).replace(/\./g,'');
+  const csv=['Zeitraum;Anfangssaldo;Zinsen;Rate;Tilgung;Sondertilgung;Restschuld',...data.map(r=>[Y?r.t:fd(r.date),f(r.b0),f(r.I),f(r.P),f(r.T),f(r.S),f(r.B)].join(';'))].join('\n');
   try{await navigator.clipboard.writeText(csv);$('copy').textContent='Kopiert ✓'}catch(e){$('copy').textContent='Kopieren nicht möglich'}
   setTimeout(()=>$('copy').textContent='Als CSV kopieren',1800);
 };
